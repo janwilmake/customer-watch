@@ -39,6 +39,48 @@ class Drafts(unittest.TestCase):
         self.assertEqual(note.drafts(led), [])
 
 
+class DraftsList(unittest.TestCase):
+    def setUp(self):
+        import report
+        self.report = report
+        self.leds = {
+            "acme": {"customer": {"name": "Acme"}, "drafts": [
+                {"at": "2026-11-10T09:00:00Z", "channel": "email", "contact": "Jo", "summary": "the export answer",
+                 "link": "https://example.com/d/1", "status": "open"},
+                {"at": "2026-11-09T09:00:00Z", "channel": "email", "contact": "Ann", "summary": "seats are free",
+                 "admin": "raise the seat limit to 6", "link": "https://example.com/d/2", "status": "open"},
+                {"at": "2026-11-11T09:00:00Z", "channel": "slack", "to": "Luc", "text": "Acme asks a price for 5 seats",
+                 "status": "open"},
+                {"at": "2026-11-08T09:00:00Z", "channel": "email", "contact": "Old", "status": "sent"}],
+                "promises": [{"what": "x", "status": "open", "decision": "build the export? yes / no"}]},
+            "beta": {"customer": {"name": "Beta"}, "drafts": [
+                {"at": "2026-11-05T09:00:00Z", "channel": "intercom", "contact": "Bo", "summary": "how to connect",
+                 "url": "https://example.com/c/9", "status": "open"}]},
+        }
+
+    def listing(self):
+        with mock.patch.object(self.report, "ledgers", return_value=self.leds):
+            return self.report.drafts_list()
+
+    def test_admin_first_then_ready_oldest_first_then_hand_overs_and_decisions(self):
+        subject, html, index = self.listing()
+        self.assertEqual(subject, "Drafts Thu 12 Nov: 4 to send, 1 decisions")
+        self.assertIn("2 ready to send · 1 after an admin change · 1 to hand over", html)
+        order = [html.index(s) for s in ("raise the seat limit", "how to connect", "the export answer",
+                                          "price for 5 seats", "build the export")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(index["1"]["slug"], "acme")
+        self.assertEqual(index["2"]["link"], "https://example.com/c/9")
+        self.assertEqual(len(index), 4)
+        self.assertNotIn("Old", html)
+
+    def test_each_draft_shows_its_context_and_full_text_escaped(self):
+        self.leds["beta"]["drafts"][0].update(context="asked how to <connect> Gmail", text="Hoi Bo,\n\nstap 1 & 2")
+        _, html, _ = self.listing()
+        self.assertIn("asked how to &lt;connect&gt; Gmail", html)
+        self.assertIn("Hoi Bo,\n\nstap 1 &amp; 2", html)
+
+
 class Late(unittest.TestCase):
     def test_a_fix_left_untold_keeps_its_own_deadline_when_the_reply_limit_grows(self):
         led = {"wishes": [{"name": "export-fix", "status": "shipped", "shipped_at": "2026-11-10T09:00:00Z",
