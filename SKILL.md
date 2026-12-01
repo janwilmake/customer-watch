@@ -26,7 +26,7 @@ goes to `sessions/<id>/note.md`.
 | `config.json` | timezone, Roost URL, the Slack and Intercom servers and team channels, the adapters, `connectors`, `full_tick_hours` |
 | `adapter/adapter.py` | your own adapter, if you wrote one: probes, `roster_users()`, `my_messages()` |
 | `adapter/ADAPTER.md` | its instructions: sources, how to resolve a customer, drafting, picture sources, rules |
-| `me.json` | who "me" is: names, emails, chat ids, phone, booking link, office, the trust and ask cadence |
+| `me.json` | who "me" is: names, emails, chat ids, phone, booking link, `booking_links` (`[{"for": "who is needed", "link": ""}]`), office, the trust and ask cadence |
 | `me.md` | my own trust playbook: the moves I prefer and my boundaries |
 | `customers/<slug>/ledger.json` | everything known about one customer (schema below), shared by every session that watches it |
 | `sessions/<session-id>/watch.json` | `{"slugs": [...]}` plus what the adapter needs, such as a thread id |
@@ -240,25 +240,27 @@ Runs on every gate exit.
    or promise anything about it. You still own every message to and from the customer. When the
    customer waits for an answer that only the topic can give, set the conversation `delegated`
    (`"to": "topic:<topic>"`) and SendMessage the question to `topic.py owner <topic>`.
-5. **Task adapter** (such as `adapters/asana`) in `config.json`: on every tick, not only on a full
+5. **Clear the queue** (see Clearing the queue): research the open items whose next step is ours,
+   and draft every one that needs no code and no decision. At most 10 items a tick, oldest first.
+6. **Task adapter** (such as `adapters/asana`) in `config.json`: on every tick, not only on a full
    tick, follow its `ADAPTER.md` Tick: push the open items that have no task yet, then sync both
    ways. The note shows "Not on the task board yet: N" while an item has no task.
-6. Trust: for each item with `"from_me": true`, append a `trust_log` entry (Trust layer). When it
+7. Trust: for each item with `"from_me": true`, append a `trust_log` entry (Trust layer). When it
    answers one of the session's open `drafts`, mark that draft `sent`, and log the ask it carried
    (Drafting). When a customer answers an open ask, set its `outcome`. When a wish ships, set
    `shipped_at` and draft the told message at once (Drafting); when someone tells the customer, set
    `told_at` and `told_by`. When a call in `calls_to_make` shows up in the calls, close it and log it.
-7. Update only the standing questions that the new items bear on.
-8. On `full tick due`: refresh usage, `meetings.next` from the calendar, and answer all six
+8. Update only the standing questions that the new items bear on.
+9. On `full tick due`: refresh usage, `meetings.next` from the calendar, and answer all six
    standing questions again (`ADAPTER.md` says where usage comes from). Prepare the next meeting
    when it is within 48 hours (Trust layer). Run `nextstep.py <slug>`: for each contact with
    `call.suggest` and no open call, add one to `calls_to_make` (Calls). In a roster session, refresh `meetings.next` for every
    customer, but usage and the standing questions only for the five customers with the oldest
    `usage.at`, so each tick stays small.
-9. On `roster due (daily)`: follow Roster session → Every day.
-10. Set `changed` to the one most valuable change since the last tick, or `null`. Example:
+10. On `roster due (daily)`: follow Roster session → Every day.
+11. Set `changed` to the one most valuable change since the last tick, or `null`. Example:
    "champion left", "sync coverage fell to 40%", "asked for a price for 5 more seats".
-11. `python3 note.py <session-id> --post`. If the main contact changed, compose the picture again
+12. `python3 note.py <session-id> --post`. If the main contact changed, compose the picture again
    (Picture). Then arm the gate again.
 
 ## Trust layer
@@ -304,16 +306,50 @@ told message is due. Then:
    `ask.blocked_by` says why there is no ask; `ask.check_with` names a teammate to ask the user
    about first. `also` is a move outside the message, such as a LinkedIn connect: mention it to the
    user, do not put it in the draft.
-3. Write the message as `me.md` says (voice, shape, the wording of each step). One ask at most.
+3. **Every draft goes out from me**, whoever handled the thread before. When the thread is a
+   teammate's (their mailbox or their chat), write a new message from me to the same contact on the
+   same channel, with the subject `Re: <subject>` and the teammate in cc, and say in one line that
+   they told me about it ("<name> told me that …", in the language of the thread).
+4. Write the message as `me.md` says (voice, shape, the wording of each step). One ask at most.
    When `call.suggest` is true, the message offers a call, or you propose the call instead of the
    message (Calls).
-4. Create the draft with the adapter's draft tool (`ADAPTER.md`). Never send it.
-5. Record it in the ledger's `drafts`:
-   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded"}`.
+5. Create the draft with the adapter's draft tool (`ADAPTER.md`). Never send it.
+6. Record it in the ledger's `drafts`:
+   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded", "summary": "what it says, one line", "admin": "the admin change to make before sending, or absent"}`.
+   `report.py drafts` lists every open draft of every customer by this record, so keep `summary` true.
    Show the user the link and the step in one line.
-6. When the gate later reports my own message in that conversation, set the draft `sent`; if it
+7. When the gate reports a new message from the customer or a teammate in a conversation with an
+   open draft, read it: write the draft again when it changes the answer, else keep it.
+8. When the gate later reports my own message in that conversation, set the draft `sent`; if it
    carried an ask, log `{"kind": "ask", "ask": "<kind>", "contact": "", "at": "<sent time>", "outcome": null}`.
    If the user throws the draft away, set `discarded` and log no ask.
+
+## Clearing the queue
+
+Most open items need no code: an answer, a check in the data, a document, a meeting, a setting.
+Do them in the tick, so each one is ready to send the next morning. The user sends every draft
+from one list (`report.py drafts`).
+
+For each open item whose next step is ours (a conversation with `ball: us`, a promise, an untold
+fix) that has no `needs` yet and no open draft, and that no topic owns:
+
+1. **Research it.** Read the thread in full and what the adapter, the code and the data can show
+   (`ADAPTER.md` says where; production reads only). Write the finding in the item's `note`, with
+   its links.
+2. **Set `needs`** on the item (a conversation, a promise or a wish): `"none"`, `"decision"` (only the user can choose: scope, a
+   promise, a price of a feature) or `"code"` (a change to the product).
+3. **`needs: none`**: make the draft (Drafting), by the kind of item:
+   - an answer, a finding, a document or a fix that is live: the answer itself, with the facts;
+   - a meeting: the booking link from `me.json` → `booking_links` that fits who is needed;
+   - a setting the customer can change: the steps, click by click;
+   - a setting only we can change: the draft as it reads after the change, and `admin` on the
+     draft: what to change, where, for which account;
+   - commercial (a price, a contract, credits, an invoice): no customer draft. Record a hand-over
+     draft `{"channel": "slack", "to": "<the commercial owner>", "text": "<customer, the question, the link>", "summary": ""}`
+     and set the item `done` with `"done_note": "handed to <name>"`.
+4. **`needs: decision`**: set `"decision": "<the question, one line, with the options>"`. The user
+   answers in the drafts list; then clear `decision` and go on from step 3.
+5. **`needs: code`**: the wish holds its ticket (Tick step 2) and waits for the release.
 
 ## Calls
 
@@ -347,7 +383,8 @@ does not want.
                      "status": "open | done", "their_person": "", "our_person": "",
                      "delegated": "optional, see Delegating", "in_progress": "optional, see In progress"}],
   "promises": [{"what": "", "due": "ISO", "our_person": "", "source": "", "status": "open | done",
-                "in_progress": "optional, see In progress"}],
+                "in_progress": "optional, see In progress",
+                "needs": "none | decision | code (Clearing the queue)", "decision": "optional"}],
   "wishes": [],
   "meetings": {"last": {"who": "Robin with Tom (Acme)", "at": "ISO"},
                "next": {"who": "", "at": "ISO", "prep": {"opener": "", "ask": ""}}},
@@ -453,12 +490,20 @@ one session that the user picks for it.
 
 - `report.py daily`: for the user. What is late, the calls to make with phone numbers, drafts not
   sent, meetings in the next 36 hours, and customers whose watch looks stale or has no session.
+- `report.py drafts`: for the user, every morning. Every open draft of every customer, numbered:
+  the admin changes that come first, the drafts ready to send, the hand-overs to teammates, and the
+  decisions only the user can take. Parts split by a `---8<---` line, one chat message each. It
+  saves the numbers in `reports/drafts.json`, so "send 1-12" can be resolved.
 - `report.py weekly`: for the team. Status per customer, the most-asked open wishes across all
   customers, what shipped and whether the reporter was told, who needs attention, and the user's
   trust count. Company names and counts only by default; with `config.json` → `"report": {"names":
   true}` it also names the champion, the individual trials and the reporter of each fix. Never a
   phone number or message text. Under 5,000 characters, one chat message.
 - `report.py roost <session-id>`: the daily overview as that session's note, with the Late badge.
+
+The user sends the customer drafts from the list. On the user's word ("hand over 7-9"), the
+session that runs the report sends each hand-over as one DM per teammate, then marks those drafts
+sent with `report.py sent <n> [<n>…]`; it does the same for drafts the user says were sent.
 
 The session that runs a report sends it where the user said (for example a DM to themselves, or a
 team channel), as the user's own standing order. It sends the report and nothing else.

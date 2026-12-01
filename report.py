@@ -3,6 +3,10 @@
 
 Usage:
   report.py daily            for me: what is late, the calls to make, the drafts to send, today's meetings
+  report.py drafts           for me: every open draft of every customer, numbered, the admin changes
+                             that come first, the hand-overs to teammates, and the decisions only I
+                             can take. Parts split by a "---8<---" line, one chat message each.
+  report.py sent <n> [<n>…]  mark those drafts of the last drafts list as sent
   report.py weekly           for the team: status per customer, the most-asked wishes, what shipped,
                              who is at risk, and my trust work. Company names and counts only, unless
                              config.json sets "report": {"names": true}: then it also names the
@@ -121,11 +125,9 @@ def daily():
         out += [f"• {c.get('contact')} ({name(s, leds[s])}) {c.get('phone') or ''}: {short(c.get('why'), 90)}".replace("  ", " ")
                 for s, c in calls[:8]]
     if drafts:
-        out.append("\n**Drafts to send**")
-        for s, d in drafts[:8]:
-            age = (NOW - parse(d["at"])).days if parse(d.get("at")) else 0
-            who, what = note.draft_line(d)
-            out.append(f"• {who} ({name(s, leds[s])}, {d.get('channel') or 'draft'}, {age} d): {what}")
+        admin = sum(1 for _, d in drafts if d.get("admin"))
+        out.append(f"\n**Drafts to send**: {len(drafts)}" + (f", {admin} after an admin change" if admin else "")
+                   + " (the drafts message lists them all)")
     if soon:
         out.append("\n**Meetings in the next 36 hours**")
         for at, s, m in sorted(soon, key=lambda r: r[0]):
@@ -140,6 +142,97 @@ def daily():
         if unwatched:
             out.append("• no live session: " + ", ".join(name(s, leds[s]) for s in unwatched[:10]))
     return "\n".join(out)
+
+
+# ---- drafts, for me: everything ready to send, across all customers -----------------------------
+
+PART = "---8<---"
+PART_CHARS = 3900  # one chat message each, with room to spare
+
+
+def decisions(led):
+    items = [*led.get("promises", []), *led.get("wishes", []), *led.get("conversations", [])]
+    return [i for i in items if i.get("decision") and i.get("status", "open") == "open"]
+
+
+def drafts_list():
+    """Numbered drafts of every customer, and the decisions only the user can take.
+
+    Returns (text, index). The text is split into chat-sized parts by PART lines; index maps each
+    number to its draft, so "send 1-12" can be resolved later."""
+    leds = ledgers()
+    rows = sorted(((d.get("at") or "", s, i, d) for s, l in leds.items()
+                   for i, d in enumerate(l.get("drafts") or []) if d in note.drafts(l)), key=lambda r: r[0])
+    team = [r for r in rows if r[3].get("channel") == "slack"]
+    admin = [r for r in rows if r[3].get("admin") and r not in team]
+    ready = [r for r in rows if r not in team and r not in admin]
+    index, out, n = {}, [], 0
+
+    def line(r, text):
+        nonlocal n
+        n += 1
+        index[str(n)] = {"slug": r[1], "draft": r[2], "link": link(r[3]) or None}
+        return f"{n}. {text}"
+
+    def link(d):
+        return d.get("link") or d.get("url") or d.get("where") or ""
+
+    def what(d):
+        return short(d.get("summary") or note.draft_line(d)[1].split(" · ")[0], 120)
+
+    out.append(f"**Drafts, {NOW.astimezone(core.tz()).strftime('%a %-d %b')}** — {len(ready)} ready to send · "
+               f"{len(admin)} after an admin change · {len(team)} to hand over")
+    if admin:
+        out.append("\n**Admin change first, then send**")
+        out += [line(r, f"**{name(r[1], leds[r[1]])}**: change {short(r[3]['admin'], 120)} → then send "
+                        f"{link(r[3])}".rstrip()) for r in admin]
+    if ready:
+        out.append("\n**Ready to send**")
+        out += [line(r, f"**{name(r[1], leds[r[1]])}** · {note.draft_line(r[3])[0]} ({r[3].get('channel') or 'draft'}): "
+                        f"{what(r[3])} {link(r[3])}".rstrip()) for r in ready]
+    if team:
+        out.append("\n**Hand over** (one DM per person, sent on your word)")
+        out += [line(r, f"to {r[3].get('to') or r[3].get('contact')}, **{name(r[1], leds[r[1]])}**: "
+                        f"{short(r[3].get('text') or what(r[3]), 200)}") for r in team]
+    asks = [(s, i) for s, l in leds.items() for i in decisions(l)]
+    if asks:
+        out.append("\n**Decisions for you**")
+        out += [f"• **{name(s, leds[s])}**: {short(i['decision'], 160)}" for s, i in asks]
+    if n == 0 and not asks:
+        out.append("\nNothing to send.")
+
+    parts, cur = [], ""
+    for row in out:
+        if cur and len(cur) + len(row) + 1 > PART_CHARS:
+            parts.append(cur)
+            cur = ""
+        cur = f"{cur}\n{row}" if cur else row
+    parts.append(cur)
+    return f"\n{PART}\n".join(parts), index
+
+
+def mark_sent(numbers):
+    """Mark the drafts with these numbers of the last drafts list as sent. Returns what it marked."""
+    index = load(os.path.join(HOME, "reports", "drafts.json"), {}).get("drafts", {})
+    done = []
+    for n in numbers:
+        ref = index.get(str(n))
+        if not ref:
+            continue
+        path = core.ledger_path(ref["slug"])
+        led = load(path, {})
+        drafts = led.get("drafts") or []
+        if ref["draft"] < len(drafts):
+            drafts[ref["draft"]].update(status="sent", sent_at=core.iso(NOW))
+            core.save(path, led)
+            done.append(f"{n}. {ref['slug']}")
+    return done
+
+
+def drafts():
+    text, index = drafts_list()
+    core.save(os.path.join(HOME, "reports", "drafts.json"), {"at": core.iso(NOW), "drafts": index})
+    return text
 
 
 # ---- weekly, for the team -----------------------------------------------------------------------
@@ -264,6 +357,10 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     if mode == "daily":
         print(daily())
+    elif mode == "drafts":
+        print(drafts())
+    elif mode == "sent" and len(sys.argv) > 2:
+        print("\n".join(mark_sent(sys.argv[2:])) or "nothing marked")
     elif mode == "weekly":
         print(weekly())
     elif mode == "roost" and len(sys.argv) > 2:
