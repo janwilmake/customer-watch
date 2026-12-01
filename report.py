@@ -3,9 +3,10 @@
 
 Usage:
   report.py daily            for me: what is late, the calls to make, the drafts to send, today's meetings
-  report.py drafts           for me: every open draft of every customer, numbered, the admin changes
-                             that come first, the hand-overs to teammates, and the decisions only I
-                             can take. Parts split by a "---8<---" line, one chat message each.
+  report.py drafts           for me, as one email: every open draft of every customer, numbered, with
+                             its context and full text; the admin changes that come first, the
+                             hand-overs to teammates, and the decisions only I can take. The first
+                             line is "Subject: …", the rest is the HTML body.
   report.py sent <n> [<n>…]  mark those drafts of the last drafts list as sent
   report.py weekly           for the team: status per customer, the most-asked wishes, what shipped,
                              who is at risk, and my trust work. Company names and counts only, unless
@@ -127,7 +128,7 @@ def daily():
     if drafts:
         admin = sum(1 for _, d in drafts if d.get("admin"))
         out.append(f"\n**Drafts to send**: {len(drafts)}" + (f", {admin} after an admin change" if admin else "")
-                   + " (the drafts message lists them all)")
+                   + " (the drafts email has them all)")
     if soon:
         out.append("\n**Meetings in the next 36 hours**")
         for at, s, m in sorted(soon, key=lambda r: r[0]):
@@ -146,20 +147,21 @@ def daily():
 
 # ---- drafts, for me: everything ready to send, across all customers -----------------------------
 
-PART = "---8<---"
-PART_CHARS = 3900  # one chat message each, with room to spare
-
-
 def decisions(led):
     items = [*led.get("promises", []), *led.get("wishes", []), *led.get("conversations", [])]
     return [i for i in items if i.get("decision") and i.get("status", "open") == "open"]
 
 
-def drafts_list():
-    """Numbered drafts of every customer, and the decisions only the user can take.
+def link(d):
+    return d.get("link") or d.get("url") or d.get("where") or ""
 
-    Returns (text, index). The text is split into chat-sized parts by PART lines; index maps each
-    number to its draft, so "send 1-12" can be resolved later."""
+
+def drafts_list():
+    """Every open draft of every customer, numbered, and the decisions only the user can take.
+
+    Returns (subject, html, index). The html is one email: per draft the context, the full text and
+    where it goes. index maps each number to its draft, so "send 3 5 8" can be resolved later."""
+    from html import escape as e
     leds = ledgers()
     rows = sorted(((d.get("at") or "", s, i, d) for s, l in leds.items()
                    for i, d in enumerate(l.get("drafts") or []) if d in note.drafts(l)), key=lambda r: r[0])
@@ -168,47 +170,45 @@ def drafts_list():
     ready = [r for r in rows if r not in team and r not in admin]
     index, out, n = {}, [], 0
 
-    def line(r, text):
+    def card(r, head):
         nonlocal n
         n += 1
-        index[str(n)] = {"slug": r[1], "draft": r[2], "link": link(r[3]) or None}
-        return f"{n}. {text}"
+        s, i, d = r[1], r[2], r[3]
+        index[str(n)] = {"slug": s, "draft": i, "link": link(d) or None}
+        who = d.get("to") if d.get("channel") == "slack" else note.draft_line(d)[0]
+        parts = [f"<h3>{n}. {e(name(s, leds[s]))} · {e(str(who))} ({e(d.get('channel') or 'draft')})</h3>"]
+        if head:
+            parts.append(f"<p><b>{head}</b> {e(d['admin'])}</p>")
+        if d.get("context"):
+            parts.append(f"<p><b>Context:</b> {e(d['context'])}</p>")
+        gist = d.get("summary") or d.get("step") or d.get("what")
+        if gist and not d.get("text"):
+            parts.append(f"<p>{e(gist)}</p>")
+        if d.get("text"):
+            parts.append(f"<blockquote style=\"white-space:pre-wrap\">{e(d['text'])}</blockquote>")
+        if link(d):
+            parts.append(f"<p><a href=\"{e(link(d))}\">{e(link(d))}</a></p>")
+        return "\n".join(parts)
 
-    def link(d):
-        return d.get("link") or d.get("url") or d.get("where") or ""
-
-    def what(d):
-        return short(d.get("summary") or note.draft_line(d)[1].split(" · ")[0], 120)
-
-    out.append(f"**Drafts, {NOW.astimezone(core.tz()).strftime('%a %-d %b')}** — {len(ready)} ready to send · "
-               f"{len(admin)} after an admin change · {len(team)} to hand over")
-    if admin:
-        out.append("\n**Admin change first, then send**")
-        out += [line(r, f"**{name(r[1], leds[r[1]])}**: change {short(r[3]['admin'], 120)} → then send "
-                        f"{link(r[3])}".rstrip()) for r in admin]
-    if ready:
-        out.append("\n**Ready to send**")
-        out += [line(r, f"**{name(r[1], leds[r[1]])}** · {note.draft_line(r[3])[0]} ({r[3].get('channel') or 'draft'}): "
-                        f"{what(r[3])} {link(r[3])}".rstrip()) for r in ready]
-    if team:
-        out.append("\n**Hand over** (one DM per person, sent on your word)")
-        out += [line(r, f"to {r[3].get('to') or r[3].get('contact')}, **{name(r[1], leds[r[1]])}**: "
-                        f"{short(r[3].get('text') or what(r[3]), 200)}") for r in team]
+    day = NOW.astimezone(core.tz()).strftime('%a %-d %b')
     asks = [(s, i) for s, l in leds.items() for i in decisions(l)]
+    subject = f"Drafts {day}: {len(rows)} to send" + (f", {len(asks)} decisions" if asks else "")
+    out.append(f"<p>{len(ready)} ready to send · {len(admin)} after an admin change · {len(team)} to hand over · "
+               f"{len(asks)} decisions. Answer with <b>send all</b> or <b>send 3 5 8</b>.</p>")
+    if admin:
+        out.append("<h2>Admin change first, then send</h2>")
+        out += [card(r, "Change first:") for r in admin]
+    if ready:
+        out.append("<h2>Ready to send</h2>")
+        out += [card(r, None) for r in ready]
+    if team:
+        out.append("<h2>Hand over</h2>")
+        out += [card(r, None) for r in team]
     if asks:
-        out.append("\n**Decisions for you**")
-        out += [f"• **{name(s, leds[s])}**: {short(i['decision'], 160)}" for s, i in asks]
-    if n == 0 and not asks:
-        out.append("\nNothing to send.")
-
-    parts, cur = [], ""
-    for row in out:
-        if cur and len(cur) + len(row) + 1 > PART_CHARS:
-            parts.append(cur)
-            cur = ""
-        cur = f"{cur}\n{row}" if cur else row
-    parts.append(cur)
-    return f"\n{PART}\n".join(parts), index
+        out.append("<h2>Decisions for you</h2><ul>")
+        out += [f"<li><b>{e(name(s, leds[s]))}</b>: {e(i['decision'])}</li>" for s, i in asks]
+        out.append("</ul>")
+    return subject, "\n".join(out), index
 
 
 def mark_sent(numbers):
@@ -230,9 +230,9 @@ def mark_sent(numbers):
 
 
 def drafts():
-    text, index = drafts_list()
+    subject, html, index = drafts_list()
     core.save(os.path.join(HOME, "reports", "drafts.json"), {"at": core.iso(NOW), "drafts": index})
-    return text
+    return f"Subject: {subject}\n\n{html}"
 
 
 # ---- weekly, for the team -----------------------------------------------------------------------

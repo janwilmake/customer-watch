@@ -7,7 +7,8 @@ description: Watch one or more customers in this session — every email, chat, 
 
 Watch customers, keep the Roost note true, and suggest the personal moves that build trust.
 **Draft, never send**: the only write is a draft through the adapter's draft tool (Drafting). Never
-send, create a ticket or write to any system in another way. The user reads the draft and sends it.
+send, create a ticket or write to any system in another way. The user reads the draft and sends it,
+or orders the session that runs the reports to send it (Reports → Sending the list).
 
 Modes: `/customer-watch <name> [<name>…]` (start), `/customer-watch rest` (start a roster session),
 `tick`, `status`, `trust`, `stop`.
@@ -315,8 +316,9 @@ told message is due. Then:
    message (Calls).
 5. Create the draft with the adapter's draft tool (`ADAPTER.md`). Never send it.
 6. Record it in the ledger's `drafts`:
-   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded", "summary": "what it says, one line", "admin": "the admin change to make before sending, or absent"}`.
-   `report.py drafts` lists every open draft of every customer by this record, so keep `summary` true.
+   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded", "summary": "what it says, one line", "context": "what they asked and what I found, with links", "text": "the full message as drafted", "send": {"how the user's session sends it: the adapter's ids, recipients, cc, subject"}, "admin": "the admin change to make before sending, or absent"}`.
+   `report.py drafts` mails every open draft of every customer from this record, so keep it true:
+   the user decides from `context` and `text` alone.
    Show the user the link and the step in one line.
 7. When the gate reports a new message from the customer or a teammate in a conversation with an
    open draft, read it: write the draft again when it changes the answer, else keep it.
@@ -490,10 +492,10 @@ one session that the user picks for it.
 
 - `report.py daily`: for the user. What is late, the calls to make with phone numbers, drafts not
   sent, meetings in the next 36 hours, and customers whose watch looks stale or has no session.
-- `report.py drafts`: for the user, every morning. Every open draft of every customer, numbered:
-  the admin changes that come first, the drafts ready to send, the hand-overs to teammates, and the
-  decisions only the user can take. Parts split by a `---8<---` line, one chat message each. It
-  saves the numbers in `reports/drafts.json`, so "send 1-12" can be resolved.
+- `report.py drafts`: for the user, one email every morning. Every open draft of every customer,
+  numbered, with its context and full text: the admin changes that come first, the drafts ready to
+  send, the hand-overs to teammates, and the decisions only the user can take. The first line is
+  `Subject: …`, the rest the HTML body. It saves the numbers in `reports/drafts.json`.
 - `report.py weekly`: for the team. Status per customer, the most-asked open wishes across all
   customers, what shipped and whether the reporter was told, who needs attention, and the user's
   trust count. Company names and counts only by default; with `config.json` → `"report": {"names":
@@ -501,9 +503,13 @@ one session that the user picks for it.
   phone number or message text. Under 5,000 characters, one chat message.
 - `report.py roost <session-id>`: the daily overview as that session's note, with the Late badge.
 
-The user sends the customer drafts from the list. On the user's word ("hand over 7-9"), the
-session that runs the report sends each hand-over as one DM per teammate, then marks those drafts
-sent with `report.py sent <n> [<n>…]`; it does the same for drafts the user says were sent.
+**Sending the list.** The user answers in the session that runs the report: "send all", or
+"send 3 5 8". That is the user's own order for exactly those numbers, nothing more. For each one,
+in order: read the conversation again, and skip the draft when a new message came after its `at`
+(say which, so its session drafts it again); else send it through the adapter (`ADAPTER.md` →
+Sending), the hand-overs as one DM per teammate. Then `report.py sent <n> [<n>…]` for the drafts
+that went out, and answer with one line per number: sent, skipped and why, or failed and the error.
+A channel the adapter cannot send through stays in the list with its link, for the user.
 
 The session that runs a report sends it where the user said (for example a DM to themselves, or a
 team channel), as the user's own standing order. It sends the report and nothing else.
@@ -521,7 +527,8 @@ Kill the gate of this session (`pkill -f "gate.py <session-id>"`). Remove the sl
 ## Rules
 
 - Reads only, in every source, except drafts through the adapter's draft tool, and the tasks that a
-  task adapter (such as `adapters/asana`) keeps through its own sync script. Never send.
+  task adapter (such as `adapters/asana`) keeps through its own sync script. Never send, except the
+  numbers the user orders sent from the drafts list (Reports).
 - Customer text stays in the local ledger and the Roost note. Never put a customer's name, address
   or words in a ticket, PR, log or chat message. The team's own customer board of a task adapter is
   the exception: it holds the customer's name and the item, never an address or a phone number.

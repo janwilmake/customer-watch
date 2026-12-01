@@ -63,24 +63,22 @@ class DraftsList(unittest.TestCase):
             return self.report.drafts_list()
 
     def test_admin_first_then_ready_oldest_first_then_hand_overs_and_decisions(self):
-        text, index = self.listing()
-        self.assertIn("2 ready to send · 1 after an admin change · 1 to hand over", text)
-        order = [text.index(s) for s in ("raise the seat limit", "how to connect", "the export answer",
+        subject, html, index = self.listing()
+        self.assertEqual(subject, "Drafts Thu 12 Nov: 4 to send, 1 decisions")
+        self.assertIn("2 ready to send · 1 after an admin change · 1 to hand over", html)
+        order = [html.index(s) for s in ("raise the seat limit", "how to connect", "the export answer",
                                           "price for 5 seats", "build the export")]
         self.assertEqual(order, sorted(order))
         self.assertEqual(index["1"]["slug"], "acme")
         self.assertEqual(index["2"]["link"], "https://example.com/c/9")
         self.assertEqual(len(index), 4)
-        self.assertNotIn("Old", text)
+        self.assertNotIn("Old", html)
 
-    def test_a_long_list_is_split_into_chat_sized_parts(self):
-        self.leds["acme"]["drafts"] += [{"at": "2026-11-12T09:00:00Z", "channel": "email", "contact": f"C{i}",
-                                         "summary": "x" * 100, "link": f"https://example.com/{i}", "status": "open"}
-                                        for i in range(80)]
-        text, _ = self.listing()
-        parts = text.split(f"\n{self.report.PART}\n")
-        self.assertGreater(len(parts), 1)
-        self.assertTrue(all(len(p) <= self.report.PART_CHARS for p in parts))
+    def test_each_draft_shows_its_context_and_full_text_escaped(self):
+        self.leds["beta"]["drafts"][0].update(context="asked how to <connect> Gmail", text="Hoi Bo,\n\nstap 1 & 2")
+        _, html, _ = self.listing()
+        self.assertIn("asked how to &lt;connect&gt; Gmail", html)
+        self.assertIn("Hoi Bo,\n\nstap 1 &amp; 2", html)
 
 
 class Late(unittest.TestCase):
