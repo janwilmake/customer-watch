@@ -5,8 +5,9 @@ Usage:
   report.py daily            for me: what is late, the calls to make, the drafts to send, today's meetings
   report.py drafts           for me, as one email: every open draft of every customer, numbered, with
                              its context and full text; the admin changes that come first, the
-                             hand-overs to teammates, and the decisions only I can take. The first
-                             line is "Subject: …", the rest is the HTML body.
+                             hand-overs to teammates, and the decisions only I can take. Prints
+                             "Subject: …", "Attachment: sha256:<hex>:<path>" (the full list as an
+                             HTML file), a blank line, and the short HTML body.
   report.py sent <n> [<n>…]  mark those drafts of the last drafts list as sent
   report.py weekly           for the team: status per customer, the most-asked wishes, what shipped,
                              who is at risk, and my trust work. Company names and counts only, unless
@@ -156,6 +157,16 @@ def link(d):
     return d.get("link") or d.get("url") or d.get("where") or ""
 
 
+def plain(text):
+    """A draft written as HTML, as the plain text it reads as."""
+    if not re.match(r"\s*<(p|div|br|ul|ol)\b", text or ""):
+        return text
+    from html import unescape
+    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</ul>|</ol>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "- ", text)
+    return unescape(re.sub(r"<[^>]+>", "", text)).strip()
+
+
 def drafts_list():
     """Every open draft of every customer, numbered, and the decisions only the user can take.
 
@@ -168,13 +179,16 @@ def drafts_list():
     team = [r for r in rows if r[3].get("channel") == "slack"]
     admin = [r for r in rows if r[3].get("admin") and r not in team]
     ready = [r for r in rows if r not in team and r not in admin]
-    index, out, n = {}, [], 0
+    index, out, n, brief = {}, [], 0, []
 
     def card(r, head):
         nonlocal n
         n += 1
         s, i, d = r[1], r[2], r[3]
         index[str(n)] = {"slug": s, "draft": i, "link": link(d) or None}
+        brief.append(f"<li value=\"{n}\">{e(name(s, leds[s]))} · {e(str(d.get('to') if d.get('channel') == 'slack' else note.draft_line(d)[0]))}"
+                     f" ({e(d.get('channel') or 'draft')}): {e(short(d.get('summary') or d.get('step') or d.get('what') or '', 110))}"
+                     + (" <b>(admin first)</b>" if d.get("admin") and d.get("channel") != "slack" else "") + "</li>")
         who = d.get("to") if d.get("channel") == "slack" else note.draft_line(d)[0]
         parts = [f"<h3>{n}. {e(name(s, leds[s]))} · {e(str(who))} ({e(d.get('channel') or 'draft')})</h3>"]
         if head:
@@ -185,7 +199,7 @@ def drafts_list():
         if gist and not d.get("text"):
             parts.append(f"<p>{e(gist)}</p>")
         if d.get("text"):
-            parts.append(f"<blockquote style=\"white-space:pre-wrap\">{e(d['text'])}</blockquote>")
+            parts.append(f"<blockquote style=\"white-space:pre-wrap\">{e(plain(d['text']))}</blockquote>")
         if link(d):
             parts.append(f"<p><a href=\"{e(link(d))}\">{e(link(d))}</a></p>")
         return "\n".join(parts)
@@ -208,7 +222,11 @@ def drafts_list():
         out.append("<h2>Decisions for you</h2><ul>")
         out += [f"<li><b>{e(name(s, leds[s]))}</b>: {e(i['decision'])}</li>" for s, i in asks]
         out.append("</ul>")
-    return subject, "\n".join(out), index
+    summary = out[0] + "<ol>" + "".join(brief) + "</ol>"
+    if asks:
+        summary += f"<p>{len(asks)} decisions, each with its question, are in the attachment.</p>"
+    summary += "<p>The attachment has the context and the full text of every draft.</p>"
+    return subject, "\n".join(out), index, summary
 
 
 def mark_sent(numbers):
@@ -230,9 +248,20 @@ def mark_sent(numbers):
 
 
 def drafts():
-    subject, html, index = drafts_list()
+    """The email: a short numbered list as the body, and every draft in full as an HTML attachment.
+
+    A model sends it, and a body it must write out costs as many tokens as it is long; the
+    attachment goes by file reference, so the full list costs none."""
+    import hashlib
+    subject, html, index, summary = drafts_list()
     core.save(os.path.join(HOME, "reports", "drafts.json"), {"at": core.iso(NOW), "drafts": index})
-    return f"Subject: {subject}\n\n{html}"
+    path = os.path.join(HOME, "reports", f"drafts-{NOW.astimezone(core.tz()).strftime('%Y-%m-%d')}.html")
+    doc = (f"<!doctype html><html><head><meta charset=\"utf-8\"><title>{subject}</title>"
+           f"<meta name=\"viewport\" content=\"width=device-width\"></head><body>{html}</body></html>")
+    with open(path, "w") as f:
+        f.write(doc)
+    digest = hashlib.sha256(doc.encode()).hexdigest()
+    return f"Subject: {subject}\nAttachment: sha256:{digest}:{path}\n\n{summary}"
 
 
 # ---- weekly, for the team -----------------------------------------------------------------------

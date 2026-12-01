@@ -316,7 +316,7 @@ told message is due. Then:
    message (Calls).
 5. Create the draft with the adapter's draft tool (`ADAPTER.md`). Never send it.
 6. Record it in the ledger's `drafts`:
-   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded", "summary": "what it says, one line", "context": "what they asked and what I found, with links", "text": "the full message as drafted", "send": {"how the user's session sends it: the adapter's ids, recipients, cc, subject"}, "admin": "the admin change to make before sending, or absent"}`.
+   `{"at": "ISO", "channel": "", "contact": "", "link": "<draft url>", "conversation": "<id or link>", "step": "<the step>", "ask": "visit | meeting | referral | null", "status": "open | sent | discarded", "summary": "what it says, one line", "context": "what they asked and what I found, with links", "text": "exactly the message that goes out; a note to the user goes in context", "send": {"how the user's session sends it: the adapter's ids, recipients, cc, subject"}, "admin": "the admin change to make before sending, or absent"}`.
    `report.py drafts` mails every open draft of every customer from this record, so keep it true:
    the user decides from `context` and `text` alone.
    Show the user the link and the step in one line.
@@ -495,7 +495,9 @@ one session that the user picks for it.
 - `report.py drafts`: for the user, one email every morning. Every open draft of every customer,
   numbered, with its context and full text: the admin changes that come first, the drafts ready to
   send, the hand-overs to teammates, and the decisions only the user can take. The first line is
-  `Subject: …`, the rest the HTML body. It saves the numbers in `reports/drafts.json`.
+  `Subject: …`, then `Attachment: sha256:<hex>:<path>` (the full list as an HTML file, sent as a
+  file reference so it costs no tokens), a blank line, and the short body: one line per number. It
+  saves the numbers in `reports/drafts.json`.
 - `report.py weekly`: for the team. Status per customer, the most-asked open wishes across all
   customers, what shipped and whether the reporter was told, who needs attention, and the user's
   trust count. Company names and counts only by default; with `config.json` → `"report": {"names":
@@ -504,7 +506,8 @@ one session that the user picks for it.
 - `report.py roost <session-id>`: the daily overview as that session's note, with the Late badge.
 
 **Sending the list.** The user answers in the session that runs the report: "send all", or
-"send 3 5 8". That is the user's own order for exactly those numbers, nothing more. For each one,
+"send 3 5 8". That is the user's own order for exactly those numbers, nothing more. "send all"
+leaves out the drafts with an admin change first, unless the user names them. For each one,
 in order: read the conversation again, and skip the draft when a new message came after its `at`
 (say which, so its session drafts it again); else send it through the adapter (`ADAPTER.md` →
 Sending), the hand-overs as one DM per teammate. Then `report.py sent <n> [<n>…]` for the drafts

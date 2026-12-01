@@ -63,7 +63,8 @@ class DraftsList(unittest.TestCase):
             return self.report.drafts_list()
 
     def test_admin_first_then_ready_oldest_first_then_hand_overs_and_decisions(self):
-        subject, html, index = self.listing()
+        subject, html, index, summary = self.listing()
+        self.assertIn('<li value="1">Acme · Ann (email): seats are free <b>(admin first)</b></li>', summary)
         self.assertEqual(subject, "Drafts Thu 12 Nov: 4 to send, 1 decisions")
         self.assertIn("2 ready to send · 1 after an admin change · 1 to hand over", html)
         order = [html.index(s) for s in ("raise the seat limit", "how to connect", "the export answer",
@@ -76,9 +77,15 @@ class DraftsList(unittest.TestCase):
 
     def test_each_draft_shows_its_context_and_full_text_escaped(self):
         self.leds["beta"]["drafts"][0].update(context="asked how to <connect> Gmail", text="Hoi Bo,\n\nstap 1 & 2")
-        _, html, _ = self.listing()
+        _, html, _, _ = self.listing()
         self.assertIn("asked how to &lt;connect&gt; Gmail", html)
         self.assertIn("Hoi Bo,\n\nstap 1 &amp; 2", html)
+
+    def test_a_draft_written_as_html_reads_as_text(self):
+        self.leds["beta"]["drafts"][0]["text"] = "<p>Hoi Bo,</p><ul><li>stap 1</li></ul><p>Groet</p>"
+        _, html, _, _ = self.listing()
+        self.assertIn("Hoi Bo,\n- stap 1", html)
+        self.assertNotIn("&lt;p&gt;", html)
 
 
 class Late(unittest.TestCase):
