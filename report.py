@@ -190,24 +190,27 @@ def drafts_list():
                      f" ({e(d.get('channel') or 'draft')}): {e(short(d.get('summary') or d.get('step') or d.get('what') or '', 110))}"
                      + (" <b>(admin first)</b>" if d.get("admin") and d.get("channel") != "slack" else "") + "</li>")
         who = d.get("to") if d.get("channel") == "slack" else note.draft_line(d)[0]
-        parts = [f"<h3>{n}. {e(name(s, leds[s]))} · {e(str(who))} ({e(d.get('channel') or 'draft')})</h3>"]
+        parts = [f"<section class=\"card\" id=\"d{n}\"><header><span class=\"num\">{n}</span>"
+                 f"<h3>{e(name(s, leds[s]))} <span class=\"who\">· {e(str(who))}</span></h3>"
+                 f"<span class=\"pill\">{e(d.get('channel') or 'draft')}</span></header>"]
         if head:
-            parts.append(f"<p><b>{head}</b> {e(d['admin'])}</p>")
+            parts.append(f"<p class=\"admin\"><b>{head}</b> {e(d['admin'])}</p>")
         if d.get("context"):
-            parts.append(f"<p><b>Context:</b> {e(d['context'])}</p>")
+            parts.append(f"<p class=\"context\"><b>Context</b> {e(d['context'])}</p>")
         gist = d.get("summary") or d.get("step") or d.get("what")
         if gist and not d.get("text"):
             parts.append(f"<p>{e(gist)}</p>")
         if d.get("text"):
-            parts.append(f"<blockquote style=\"white-space:pre-wrap\">{e(plain(d['text']))}</blockquote>")
+            parts.append(f"<blockquote>{e(plain(d['text']))}</blockquote>")
         if link(d):
-            parts.append(f"<p><a href=\"{e(link(d))}\">{e(link(d))}</a></p>")
-        return "\n".join(parts)
+            parts.append(f"<p class=\"open\"><a href=\"{e(link(d))}\">Open the conversation</a> "
+                         f"<span class=\"url\">{e(link(d))}</span></p>")
+        return "\n".join(parts) + "</section>"
 
     day = NOW.astimezone(core.tz()).strftime('%a %-d %b')
     asks = [(s, i) for s, l in leds.items() for i in decisions(l)]
     subject = f"Drafts {day}: {len(rows)} to send" + (f", {len(asks)} decisions" if asks else "")
-    out.append(f"<p>{len(ready)} ready to send · {len(admin)} after an admin change · {len(team)} to hand over · "
+    out.append(f"<p class=\"lead\">{len(ready)} ready to send · {len(admin)} after an admin change · {len(team)} to hand over · "
                f"{len(asks)} decisions. Answer with <b>send all</b> or <b>send 3 5 8</b>.</p>")
     if admin:
         out.append("<h2>Admin change first, then send</h2>")
@@ -219,10 +222,10 @@ def drafts_list():
         out.append("<h2>Hand over</h2>")
         out += [card(r, None) for r in team]
     if asks:
-        out.append("<h2>Decisions for you</h2><ul>")
-        out += [f"<li><b>{e(name(s, leds[s]))}</b>: {e(i['decision'])}</li>" for s, i in asks]
+        out.append("<h2>Decisions for you</h2><ul class=\"decisions\">")
+        out += [f"<li><b>{e(name(s, leds[s]))}</b> {e(i['decision'])}</li>" for s, i in asks]
         out.append("</ul>")
-    summary = out[0] + "<ol>" + "".join(brief) + "</ol>"
+    summary = out[0].replace(' class="lead"', '') + "<ol>" + "".join(brief) + "</ol>"
     if asks:
         summary += f"<p>{len(asks)} decisions, each with its question, are in the attachment.</p>"
     summary += "<p>The attachment has the context and the full text of every draft.</p>"
@@ -247,6 +250,72 @@ def mark_sent(numbers):
     return done
 
 
+BRAND = {  # config.json "brand" overrides any of these; "dark" holds the same colour keys for dark mode
+    "name": "", "logo": "", "fonts_url": "",
+    "font_head": "ui-sans-serif, system-ui, -apple-system, sans-serif",
+    "font_body": "ui-sans-serif, system-ui, -apple-system, sans-serif",
+    "bg": "#F5F5F4", "card": "#FFFFFF", "ink": "#111111", "body": "#4B5563", "mute": "#9CA3AF",
+    "line": "#E5E7EB", "accent": "#2563EB", "soft": "#EEF2FF", "soft_ink": "#4338CA",
+    "dark": {"bg": "#111111", "card": "#1C1C1C", "ink": "#FFFFFF", "body": "#B3B7BF", "mute": "#8A8F98",
+             "line": "#2A2A2A", "accent": "#60A5FA", "soft": "rgba(99,102,241,.16)", "soft_ink": "#A5B4FC"},
+}
+TOKENS = ("bg", "card", "ink", "body", "mute", "line", "accent", "soft", "soft_ink")
+
+
+def page(title, body):
+    """The drafts list as one standalone page, in the brand of config.json.
+
+    The file is written as ASCII with character references: a mail client or viewer that ignores
+    the charset still shows every character."""
+    from html import escape as e
+    b = {**BRAND, **(core.config().get("brand") or {})}
+    dark = {**BRAND["dark"], **(b.get("dark") or {})}
+    var = lambda c: ";".join(f"--{k.replace('_', '-')}:{c[k]}" for k in TOKENS)
+    logo = ""
+    if b.get("logo"):
+        path = os.path.join(HOME, b["logo"])
+        if os.path.isfile(path):
+            logo = f"<span class=\"logo\">{open(path, encoding='utf-8').read()}</span>"
+    fonts = f"<link rel=\"stylesheet\" href=\"{e(b['fonts_url'])}\">" if b.get("fonts_url") else ""
+    css = (f":root{{{var(b)};--f-head:{b['font_head']};--f-body:{b['font_body']}}}"
+           f"@media (prefers-color-scheme:dark){{:root{{{var(dark)}}}}}"
+           "*{box-sizing:border-box}"
+           "body{margin:0;background:var(--bg);color:var(--body);font:15px/1.6 var(--f-body);-webkit-font-smoothing:antialiased}"
+           ".wrap{max-width:760px;margin:0 auto;padding:28px 16px 64px}"
+           ".top{display:flex;align-items:center;gap:12px;padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--line)}"
+           ".logo svg{display:block;width:36px;height:36px}"
+           ".brand{font:800 20px/1 var(--f-head);letter-spacing:-.03em;color:var(--ink)}"
+           ".title{margin-left:auto;font:600 14px/1.3 var(--f-head);color:var(--mute);text-align:right}"
+           "h2{font:800 22px/1.25 var(--f-head);letter-spacing:-.02em;color:var(--ink);margin:40px 0 14px}"
+           ".lead{font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:0}"
+           ".card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 14px}"
+           ".card header{display:flex;align-items:center;gap:10px;margin-bottom:10px}"
+           ".num{flex:none;min-width:30px;height:30px;padding:0 8px;border-radius:999px;background:var(--accent);color:#fff;"
+           "font:700 14px/30px var(--f-head);text-align:center}"
+           "h3{font:700 16px/1.35 var(--f-head);color:var(--ink);margin:0;flex:1;min-width:0}"
+           ".who{font-weight:600;color:var(--body)}"
+           ".pill{flex:none;font:600 12px/1 var(--f-body);color:var(--soft-ink);background:var(--soft);border-radius:999px;padding:6px 10px}"
+           ".card p{margin:8px 0}"
+           ".context{font-size:14px}"
+           ".context b,.admin b{color:var(--ink);margin-right:4px}"
+           ".admin{background:var(--soft);color:var(--soft-ink);border-radius:12px;padding:10px 14px}"
+           ".admin b{color:var(--soft-ink)}"
+           "blockquote{white-space:pre-wrap;margin:12px 0;padding:14px 16px;border-left:3px solid var(--accent);"
+           "background:var(--bg);border-radius:0 12px 12px 0;color:var(--ink);font-size:15px}"
+           ".open{font-size:13px}"
+           ".open a{color:var(--accent);font-weight:600;text-decoration:none}"
+           ".url{display:block;color:var(--mute);overflow-wrap:anywhere}"
+           ".decisions{list-style:none;padding:0;margin:0}"
+           ".decisions li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:0 0 10px}"
+           ".decisions b{display:block;color:var(--ink);font-family:var(--f-head)}")
+    wordmark = f"<span class=\"brand\">{e(b['name'])}</span>" if b.get("name") else ""
+    return (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title)}</title>"
+            f"{fonts}<style>{css}</style></head><body><div class=\"wrap\">"
+            f"<div class=\"top\">{logo}{wordmark}<span class=\"title\">{e(title)}</span></div>"
+            f"{body}</div></body></html>").encode("ascii", "xmlcharrefreplace").decode()
+
+
 def drafts():
     """The email: a short numbered list as the body, and every draft in full as an HTML attachment.
 
@@ -256,11 +325,10 @@ def drafts():
     subject, html, index, summary = drafts_list()
     core.save(os.path.join(HOME, "reports", "drafts.json"), {"at": core.iso(NOW), "drafts": index})
     path = os.path.join(HOME, "reports", f"drafts-{NOW.astimezone(core.tz()).strftime('%Y-%m-%d')}.html")
-    doc = (f"<!doctype html><html><head><meta charset=\"utf-8\"><title>{subject}</title>"
-           f"<meta name=\"viewport\" content=\"width=device-width\"></head><body>{html}</body></html>")
-    with open(path, "w") as f:
+    doc = page(subject, html).encode("ascii")
+    with open(path, "wb") as f:
         f.write(doc)
-    digest = hashlib.sha256(doc.encode()).hexdigest()
+    digest = hashlib.sha256(doc).hexdigest()
     return f"Subject: {subject}\nAttachment: sha256:{digest}:{path}\n\n{summary}"
 
 
