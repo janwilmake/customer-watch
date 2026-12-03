@@ -87,6 +87,15 @@ class DraftsList(unittest.TestCase):
         self.assertIn("Hoi Bo,\n- stap 1", html)
         self.assertNotIn("&lt;p&gt;", html)
 
+    def test_the_page_is_ascii_and_wears_the_brand(self):
+        brand = {"brand": {"name": "Acme", "accent": "#123456"}}
+        with mock.patch.object(self.report.core, "config", return_value=brand):
+            doc = self.report.page("Drafts · 1", "<p>caf\u00e9 · ok</p>")
+        doc.encode("ascii")
+        self.assertIn("caf&#233; &#183; ok", doc)
+        self.assertIn("--accent:#123456", doc)
+        self.assertIn('<span class="brand">Acme</span>', doc)
+
 
 class Late(unittest.TestCase):
     def test_a_fix_left_untold_keeps_its_own_deadline_when_the_reply_limit_grows(self):
