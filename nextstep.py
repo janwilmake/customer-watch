@@ -38,7 +38,7 @@ COMMERCIAL = re.compile(r"commercial|sales|deal|renewal|account", re.I)
 def commercial_owner(ledger):
     """A teammate who owns the customer commercially, when that is not me: check with them before a visit.
 
-    Owners are free text ("Luc", "Luc (sales)", "Luc van Poll (commercial)"). An owner counts when the
+    Owners are free text ("Max", "Max (sales)", "Max Sample (commercial)"). An owner counts when the
     role names sales work, or when the name is in me.json -> commercial_team.
     """
     team = [n.lower() for n in ME.get("commercial_team") or []]
