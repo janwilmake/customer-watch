@@ -274,7 +274,7 @@ tracks mine: does this person know me, and what is my next personal move? It fol
   An `ask` entry also has `"ask": "visit | meeting | referral"` and `"outcome": "yes | no | null"`;
   a yes is followed by the `visit` or `booked` entry when it happens.
   Log what I did myself, never a teammate's message. Log a move the user tells you about ("I sent
-  Jonas a video", "coffee with Bart on Tuesday") in the same turn. Last touch, met in person and the
+  Dana a video", "coffee with Kai on Tuesday") in the same turn. Last touch, met in person and the
   counts all come from this log.
 - **`contact.trust`** holds the facts the log cannot show: `{"linkedin_connected": true | false | null, "knows_me": "no | by name | worked together | would take my call", "next_move": "one line, or null"}`.
   `ADAPTER.md` says how to tell `linkedin_connected`. Set `next_move` only when the playbook calls
@@ -299,7 +299,7 @@ tracks mine: does this person know me, and what is my next personal move? It fol
 
 ## Drafting
 
-The user asks for a draft ("reply to Jonas", "draft the update for Bart"), or a wish ships and the
+The user asks for a draft ("reply to Dana", "draft the update for Kai"), or a wish ships and the
 told message is due. Then:
 
 1. Read the conversation in full, and the contact's ledger history.
@@ -388,7 +388,7 @@ does not want.
                 "in_progress": "optional, see In progress",
                 "needs": "none | decision | code (Clearing the queue)", "decision": "optional"}],
   "wishes": [],
-  "meetings": {"last": {"who": "Robin with Tom (Acme)", "at": "ISO"},
+  "meetings": {"last": {"who": "Sam with Tom (Acme)", "at": "ISO"},
                "next": {"who": "", "at": "ISO", "prep": {"opener": "", "ask": ""}}},
   "last_contact_at": "ISO",
   "last_message": {"who": "Tom (Acme) → me", "at": "ISO", "channel": "email"},
@@ -421,7 +421,7 @@ When the user hands the next step of an open conversation, promise or wish to a 
 example by a Slack DM), mark that item:
 
 ```json
-"delegated": {"to": "Robin", "slack_user": "U…", "via": {"channel": "D… or C…", "ts": "<ts of the ask>"},
+"delegated": {"to": "Sam", "slack_user": "U…", "via": {"channel": "D… or C…", "ts": "<ts of the ask>"},
               "since": "ISO", "ask": "what the teammate was asked, one line", "back_after_working_days": 2}
 ```
 
@@ -432,7 +432,7 @@ example by a Slack DM), mark that item:
   header, and lists it under `Waiting for team:`. Roost then shows a blue dot instead of the red
   badge when nothing else is late. A wish or promise about the same item does not count again.
 - After `back_after_working_days` working days without a reply, it counts as Late again: "(late:
-  Robin has not replied for 2 working days)".
+  Sam has not replied for 2 working days)".
 - The gate reads `via` and its thread every 60 s. A message from `slack_user` after `ts` wakes the
   session with a `delegation` item (Tick, step 3).
 

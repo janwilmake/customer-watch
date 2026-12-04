@@ -10,7 +10,7 @@
   "org_id": "org_acme",
   "owners": [
    "Alex (product)",
-   "Robin (commercial)"
+   "Sam (commercial)"
   ],
   "slack_channels": [],
   "contacts": [
@@ -77,7 +77,7 @@
    "waiting_since": "2026-11-03T10:00:00Z",
    "status": "open",
    "their_person": "Pieter Jansen",
-   "our_person": "Robin"
+   "our_person": "Sam"
   },
   {
    "id": "c3",
@@ -91,8 +91,8 @@
    "their_person": "Sanne de Vries",
    "our_person": "Alex",
    "delegated": {
-    "to": "Robin",
-    "slack_user": "U000ROBIN",
+    "to": "Sam",
+    "slack_user": "U000SAM",
     "via": {
      "channel": "D000",
      "ts": "1794470400.000100"
@@ -209,7 +209,7 @@
    "why": "the quote for 5 seats has had no answer for 7 working days",
    "notes": [
     "Goal: hear what holds the 5 seats back",
-    "Quote sent 3 Nov; Robin owns the deal, so tell him after",
+    "Quote sent 3 Nov; Sam owns the deal, so tell him after",
     "Fact: 6 of 7 users active this fortnight",
     "Ask: coffee with Sanne at our office. Promise no discount"
    ],

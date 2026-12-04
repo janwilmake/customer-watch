@@ -49,7 +49,7 @@ class DraftsList(unittest.TestCase):
                  "link": "https://example.com/d/1", "status": "open"},
                 {"at": "2026-11-09T09:00:00Z", "channel": "email", "contact": "Ann", "summary": "seats are free",
                  "admin": "raise the seat limit to 6", "link": "https://example.com/d/2", "status": "open"},
-                {"at": "2026-11-11T09:00:00Z", "channel": "slack", "to": "Luc", "text": "Acme asks a price for 5 seats",
+                {"at": "2026-11-11T09:00:00Z", "channel": "slack", "to": "Max", "text": "Acme asks a price for 5 seats",
                  "status": "open"},
                 {"at": "2026-11-08T09:00:00Z", "channel": "email", "contact": "Old", "status": "sent"}],
                 "promises": [{"what": "x", "status": "open", "decision": "build the export? yes / no"}]},
@@ -119,7 +119,7 @@ class Late(unittest.TestCase):
     def test_the_handed_over_item_is_late_again_after_two_working_days(self):
         later = core.dt.datetime(2026, 11, 17, 12, tzinfo=core.dt.timezone.utc)
         late = " ".join(note.late_items(ledger("acme-staffing"), later))
-        self.assertIn("Robin has not replied", late)
+        self.assertIn("Sam has not replied", late)
 
     def test_a_live_fix_nobody_told_is_late_after_a_working_day(self):
         led = ledger("acme-staffing")
@@ -169,11 +169,11 @@ class NextStep(unittest.TestCase):
         led["calls_to_make"] = []
         s = step(led, "Pieter Jansen")
         self.assertEqual(s["ask"]["kind"], "visit")
-        self.assertEqual(s["ask"]["check_with"], "Robin")
+        self.assertEqual(s["ask"]["check_with"], "Sam")
 
     def test_the_commercial_owner_is_found_in_free_text(self):
-        for owners, team, want in ((["Luc (sales)"], [], "Luc"), (["Luc"], ["Luc"], "Luc"),
-                                   (["Luc van Poll"], ["Luc"], "Luc van Poll"), (["Robin (onboarding)"], [], None),
+        for owners, team, want in ((["Max (sales)"], [], "Max"), (["Max"], ["Max"], "Max"),
+                                   (["Max Sample"], ["Max"], "Max Sample"), (["Sam (onboarding)"], [], None),
                                    (["Alex (deal owner)"], [], None)):
             led = {"customer": {"owners": owners}}
             with mock.patch.dict(nextstep.ME, {"commercial_team": team}):
@@ -213,7 +213,7 @@ class Deadlines(unittest.TestCase):
     def test_open_items_beyond_the_note_still_get_a_deadline(self):
         texts = " ".join(t for _, t in note.deadline_items(ledger("acme-staffing"), NOW))
         self.assertIn("onboarding checklist", texts)
-        self.assertIn("Robin:", texts)
+        self.assertIn("Sam:", texts)
 
 
 class Report(unittest.TestCase):
@@ -229,7 +229,7 @@ class Report(unittest.TestCase):
     def test_the_team_report_names_no_person_and_no_phone_number(self):
         text = self.report.weekly()
         self.assertIn("**Acme Staffing**", text)
-        for private in ("Sanne", "Pieter", "Mo Amrani", "Lisa", "+31", "Robin:"):
+        for private in ("Sanne", "Pieter", "Mo Amrani", "Lisa", "+31", "Sam:"):
             self.assertNotIn(private, text)
         self.assertLess(len(text), 5000)  # one Slack message
 
